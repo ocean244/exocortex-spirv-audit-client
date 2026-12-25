@@ -1,0 +1,55 @@
+name: Exocortex SPIR-V Vulkan CFG Audit
+
+on:
+  push:
+    paths:
+      - "**/*.spv"
+      - "**/*.apk"
+  pull_request:
+    paths:
+      - "**/*.spv"
+      - "**/*.apk"
+  workflow_dispatch:
+    inputs:
+      artifact_path:
+        description: "Path to .spv or .apk binary to audit"
+        required: true
+        default: "build/app-release.apk"
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  spirv-cfg-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Exocortex SPIR-V Audit Client
+        env:
+          EXOCORTEX_SPIRV_URL: ${{ secrets.EXOCORTEX_SPIRV_URL }}
+          EXOCORTEX_SPIRV_API_KEY: ${{ secrets.EXOCORTEX_SPIRV_API_KEY }}
+        run: |
+          python3 spirv_audit_client.py \
+            --file "${{ github.event.inputs.artifact_path || 'build/app-release.apk' }}" \
+            --target-env vulkan1.3 \
+            --sarif-out exocortex-spirv.sarif.json \
+            --html-out exocortex-spirv-report.html \
+            --fail-on-invalid
+
+      - name: Upload SARIF 2.1.0 to GitHub Code Scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: exocortex-spirv.sarif.json
+
+      - name: Upload Executive HTML Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: exocortex-spirv-audit-report
+          path: |
+            exocortex-spirv.sarif.json
+            exocortex-spirv-report.html
